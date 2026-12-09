@@ -1,17 +1,29 @@
-
 # ========================================
 # DASHBOARD CAM
 # ========================================
 
+# Import os so we can find project files correctly
 import os
-import threading
-import cv2
-import mediapipe as mp
-import requests
 
+# Import threading so the camera and website can run at the same time
+import threading
+
+# Import OpenCV so we can use the computer camera
+import cv2
+
+# Import MediaPipe so we can detect an open palm
+import mediapipe as mp
+
+# Import Flask so Python can run our local website
 from flask import Flask, send_from_directory
+
+# Import datetime so we can record the alert time
 from datetime import datetime
 
+# Import requests so we can get approximate location information
+import requests
+
+# Import the MediaPipe tools needed for hand detection
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 
@@ -20,10 +32,12 @@ from mediapipe.tasks.python import vision
 # PROJECT FOLDERS
 # ========================================
 
+# Get the folder where main.py is located
 BASE_DIR = os.path.dirname(
     os.path.abspath(__file__)
 )
 
+# Find the website folder
 WEBSITE_DIR = os.path.join(
     BASE_DIR,
     "Website_Security"
@@ -34,6 +48,7 @@ WEBSITE_DIR = os.path.join(
 # FLASK WEBSITE
 # ========================================
 
+# Create the Flask website
 app = Flask(__name__)
 
 
@@ -41,56 +56,70 @@ app = Flask(__name__)
 # WEBSITE ROUTES
 # ========================================
 
+# Open the main website page
 @app.route("/")
 def home():
+
     return send_from_directory(
         WEBSITE_DIR,
         "index.html"
     )
 
 
+# Send the CSS file to the browser
 @app.route("/style.css")
 def style():
+
     return send_from_directory(
         WEBSITE_DIR,
         "style.css"
     )
 
 
+# Send the JavaScript file to the browser
 @app.route("/script.js")
 def script():
+
     return send_from_directory(
         WEBSITE_DIR,
         "script.js"
     )
 
 
+# Send the background video to the browser
 @app.route("/Home.mp4")
 def background_video():
+
     return send_from_directory(
         WEBSITE_DIR,
         "Home.mp4"
     )
 
 
+# Send the Dashboard Cam logo
 @app.route("/logo.jpeg")
 def logo():
+
     return send_from_directory(
         WEBSITE_DIR,
         "logo.jpeg"
     )
 
 
+# Send the alarm sound
 @app.route("/alarm.mp3")
 def alarm_sound():
+
     return send_from_directory(
         WEBSITE_DIR,
         "alarm.mp3"
     )
 
 
+# Send the alert picture
 @app.route("/alert.jpg")
 def alert_image():
+
     return send_from_directory(
         BASE_DIR,
         "alert.jpg"
@@ -101,25 +130,35 @@ def alert_image():
 # ALERT API
 # ========================================
 
+# Send alert information to the website
 @app.route("/api/alert")
 def alert_information():
 
+    # Find the alert information file
     alert_file = os.path.join(
         BASE_DIR,
         "alert.txt"
     )
 
+    # If there is no alert file,
+    # tell the website there is no alert
     if not os.path.exists(alert_file):
+
         return {
             "alert": False
         }
 
+
+    # Create empty alert values
     alert_time = ""
     latitude = ""
     longitude = ""
     maps_link = ""
 
+
+    # Read the alert information
     try:
+
         with open(
             alert_file,
             "r",
@@ -139,8 +178,11 @@ def alert_information():
             "alert": False
         }
 
+
+    # Read each line
     for line in lines:
 
+        # Read alert time
         if line.startswith("Time:"):
 
             alert_time = line.replace(
@@ -148,6 +190,8 @@ def alert_information():
                 ""
             ).strip()
 
+
+        # Read latitude
         elif line.startswith("Latitude:"):
 
             latitude = line.replace(
@@ -155,6 +199,8 @@ def alert_information():
                 ""
             ).strip()
 
+
+        # Read longitude
         elif line.startswith("Longitude:"):
 
             longitude = line.replace(
@@ -162,6 +208,8 @@ def alert_information():
                 ""
             ).strip()
 
+
+        # Read Google Maps link
         elif line.startswith("Google Maps:"):
 
             maps_link = line.replace(
@@ -169,6 +217,8 @@ def alert_information():
                 ""
             ).strip()
 
+
+    # Send information to JavaScript
     return {
         "alert": True,
         "time": alert_time,
@@ -179,34 +229,137 @@ def alert_information():
 
 
 # ========================================
+# START WEBSITE
+# ========================================
+
+def start_website():
+
+    # Start Flask
+    app.run(
+        host="127.0.0.1",
+        port=5000,
+        debug=False,
+        use_reloader=False
+    )
+
+
+# Create website thread
+website_thread = threading.Thread(
+    target=start_website,
+    daemon=True
+)
+
+# Start website
+website_thread.start()
+
+
+# Show website information
+print()
+print("================================")
+print("       DASHBOARD CAM WEBSITE")
+print("================================")
+print("Website:")
+print("http://127.0.0.1:5000")
+print("================================")
+print()
+
+
+# ========================================
+# MEDIAPIPE HAND DETECTION
+# ========================================
+
+# Find the MediaPipe model
+MODEL_PATH = os.path.join(
+    BASE_DIR,
+    "models",
+    "hand_landmarker.task"
+)
+
+
+# Configure MediaPipe
+base_options = python.BaseOptions(
+    model_asset_path=MODEL_PATH
+)
+
+
+# Configure the hand detector
+options = vision.HandLandmarkerOptions(
+    base_options=base_options,
+    running_mode=vision.RunningMode.VIDEO,
+    num_hands=1
+)
+
+
+# Create the hand detector
+detector = vision.HandLandmarker.create_from_options(
+    options
+)
+
+
+# ========================================
+# CAMERA
+# ========================================
+
+# Open the default camera
+camera = cv2.VideoCapture(1)
+
+
+# Check if camera opened successfully
+if not camera.isOpened():
+
+    print("ERROR: Could not open the camera.")
+    detector.close()
+    raise SystemExit
+
+
+# MediaPipe timestamp
+timestamp = 0
+
+
+# This prevents the same open palm
+# from creating many alerts continuously
+alert_sent = False
+
+
+# ========================================
 # LOCATION
 # ========================================
 
 def get_location():
 
+    # Request approximate location
     response = requests.get(
         "http://ip-api.com/json/",
         timeout=5
     )
 
+    # Convert response to Python data
     data = response.json()
 
+    # Check whether location was found
     if data.get("status") == "success":
 
+        # Get latitude
         latitude = data["lat"]
+
+        # Get longitude
         longitude = data["lon"]
 
+        # Create Google Maps link
         maps_link = (
             f"https://www.google.com/maps?q="
             f"{latitude},{longitude}"
         )
 
+        # Return location information
         return (
             latitude,
             longitude,
             maps_link
         )
 
+
+    # Location unavailable
     return (
         None,
         None,
@@ -215,348 +368,333 @@ def get_location():
 
 
 # ========================================
-# MEDIAPIPE HAND DETECTION
+# CAMERA LOOP
 # ========================================
 
-def camera_detection():
+print("Camera started.")
+print("Show an open palm to create an alert.")
+print("Press Q to stop.")
+print()
 
-    MODEL_PATH = os.path.join(
-        BASE_DIR,
-        "models",
-        "hand_landmarker.task"
-    )
 
-    # Check whether the model exists
+while True:
 
-    if not os.path.exists(MODEL_PATH):
+    # Capture camera frame
+    success, frame = camera.read()
 
-        print("ERROR: MediaPipe model not found.")
-        return
 
-    # Open the camera
-
-    camera = cv2.VideoCapture(1)
-
-    if not camera.isOpened():
+    # Stop if camera fails
+    if not success:
 
         print(
-            "Camera unavailable. "
-            "Website will continue running."
+            "ERROR: Could not read camera frame."
         )
 
-        camera.release()
-        return
+        break
 
-    print("Camera started.")
-    print("Show an open palm to create an alert.")
 
-    # Configure MediaPipe
-
-    base_options = python.BaseOptions(
-        model_asset_path=MODEL_PATH
+    # Flip camera horizontally
+    frame = cv2.flip(
+        frame,
+        1
     )
 
-    options = vision.HandLandmarkerOptions(
-        base_options=base_options,
-        running_mode=vision.RunningMode.VIDEO,
-        num_hands=1
+
+    # Convert BGR to RGB
+    rgb = cv2.cvtColor(
+        frame,
+        cv2.COLOR_BGR2RGB
     )
 
-    detector = vision.HandLandmarker.create_from_options(
-        options
+
+    # Create MediaPipe image
+    image = mp.Image(
+        image_format=mp.ImageFormat.SRGB,
+        data=rgb
     )
 
-    timestamp = 0
-    alert_sent = False
 
-    # Detect whether running on Render
+    # Increase timestamp
+    timestamp += 1
 
-    is_render = bool(
-        os.environ.get("RENDER")
+
+    # Detect hand
+    result = detector.detect_for_video(
+        image,
+        timestamp
     )
 
-    try:
 
-        while True:
+    # ========================================
+    # OPEN PALM DETECTION
+    # ========================================
 
-            success, frame = camera.read()
+    # Variable to remember whether
+    # an open palm is currently visible
+    open_palm_detected = False
 
-            if not success:
 
-                print(
-                    "ERROR: Could not read camera frame."
+    # Check if a hand was detected
+    if result.hand_landmarks:
+
+        # Get first hand
+        hand = result.hand_landmarks[0]
+
+
+        # Check index finger
+        index = (
+            hand[8].y <
+            hand[6].y
+        )
+
+
+        # Check middle finger
+        middle = (
+            hand[12].y <
+            hand[10].y
+        )
+
+
+        # Check ring finger
+        ring = (
+            hand[16].y <
+            hand[14].y
+        )
+
+
+        # Check little finger
+        pinky = (
+            hand[20].y <
+            hand[18].y
+        )
+
+
+        # Check if all four fingers are raised
+        if (
+            index
+            and middle
+            and ring
+            and pinky
+        ):
+
+            open_palm_detected = True
+
+
+            # Display detection message
+            cv2.putText(
+                frame,
+                "OPEN PALM DETECTED!",
+                (30, 60),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                1,
+                (0, 0, 255),
+                3
+            )
+
+
+    # ========================================
+    # CREATE ALERT
+    # ========================================
+
+    if open_palm_detected:
+
+        # Only create an alert if one
+        # has not already been created
+        if not alert_sent:
+
+            # Get current date and time
+            alert_time = datetime.now().strftime(
+                "%Y-%m-%d %H:%M:%S"
+            )
+
+
+            # ========================================
+            # GET LOCATION
+            # ========================================
+
+            try:
+
+                latitude, longitude, maps_link = (
+                    get_location()
                 )
 
-                break
+            except Exception as error:
 
-            frame = cv2.flip(
-                frame,
-                1
-            )
+                print(
+                    "Location error:",
+                    error
+                )
 
-            rgb = cv2.cvtColor(
-                frame,
-                cv2.COLOR_BGR2RGB
-            )
+                latitude = None
+                longitude = None
+                maps_link = None
 
-            image = mp.Image(
-                image_format=mp.ImageFormat.SRGB,
-                data=rgb
-            )
-
-            timestamp += 1
-
-            result = detector.detect_for_video(
-                image,
-                timestamp
-            )
 
             # ========================================
-            # OPEN PALM DETECTION
+            # SAVE ALERT IMAGE
             # ========================================
 
-            open_palm_detected = False
+            alert_picture = os.path.join(
+                BASE_DIR,
+                "alert.jpg"
+            )
 
-            if result.hand_landmarks:
 
-                hand = result.hand_landmarks[0]
+            # Save current camera frame
+            cv2.imwrite(
+                alert_picture,
+                frame
+            )
 
-                index = hand[8].y < hand[6].y
-
-                middle = hand[12].y < hand[10].y
-
-                ring = hand[16].y < hand[14].y
-
-                pinky = hand[20].y < hand[18].y
-
-                if (
-                    index
-                    and middle
-                    and ring
-                    and pinky
-                ):
-
-                    open_palm_detected = True
-
-                    if not is_render:
-
-                        cv2.putText(
-                            frame,
-                            "OPEN PALM DETECTED!",
-                            (30, 60),
-                            cv2.FONT_HERSHEY_SIMPLEX,
-                            1,
-                            (0, 0, 255),
-                            3
-                        )
 
             # ========================================
-            # CREATE ALERT
+            # SAVE ALERT INFORMATION
             # ========================================
 
-            if open_palm_detected:
+            alert_file = os.path.join(
+                BASE_DIR,
+                "alert.txt"
+            )
 
-                if not alert_sent:
 
-                    alert_time = datetime.now().strftime(
-                        "%Y-%m-%d %H:%M:%S"
+            with open(
+                alert_file,
+                "w",
+                encoding="utf-8"
+            ) as file:
+
+                # Alert type
+                file.write(
+                    "ALERT: Open Palm Detected\n"
+                )
+
+                # Alert time
+                file.write(
+                    f"Time: {alert_time}\n"
+                )
+
+
+                # Save location
+                if latitude is not None:
+
+                    file.write(
+                        f"Latitude: {latitude}\n"
                     )
 
-                    try:
-
-                        latitude, longitude, maps_link = (
-                            get_location()
-                        )
-
-                    except Exception as error:
-
-                        print(
-                            "Location error:",
-                            error
-                        )
-
-                        latitude = None
-                        longitude = None
-                        maps_link = None
-
-                    # Save alert image
-
-                    alert_picture = os.path.join(
-                        BASE_DIR,
-                        "alert.jpg"
+                    file.write(
+                        f"Longitude: {longitude}\n"
                     )
 
-                    cv2.imwrite(
-                        alert_picture,
-                        frame
+                    file.write(
+                        f"Google Maps: {maps_link}\n"
                     )
 
-                    # Save alert information
+                else:
 
-                    alert_file = os.path.join(
-                        BASE_DIR,
-                        "alert.txt"
+                    file.write(
+                        "Location: Could not be found\n"
                     )
 
-                    with open(
-                        alert_file,
-                        "w",
-                        encoding="utf-8"
-                    ) as file:
 
-                        file.write(
-                            "ALERT: Open Palm Detected\n"
-                        )
+            # ========================================
+            # SHOW ALERT IN TERMINAL
+            # ========================================
 
-                        file.write(
-                            f"Time: {alert_time}\n"
-                        )
+            print()
+            print("================================")
+            print("        OPEN PALM ALERT")
+            print("================================")
+            print(
+                "Time:",
+                alert_time
+            )
 
-                        if latitude is not None:
 
-                            file.write(
-                                f"Latitude: {latitude}\n"
-                            )
+            # Display location
+            if latitude is not None:
 
-                            file.write(
-                                f"Longitude: {longitude}\n"
-                            )
+                print(
+                    "Latitude:",
+                    latitude
+                )
 
-                            file.write(
-                                f"Google Maps: {maps_link}\n"
-                            )
+                print(
+                    "Longitude:",
+                    longitude
+                )
 
-                        else:
-
-                            file.write(
-                                "Location: Could not be found\n"
-                            )
-
-                    # Display alert information
-
-                    print()
-                    print("================================")
-                    print("        OPEN PALM ALERT")
-                    print("================================")
-
-                    print(
-                        "Time:",
-                        alert_time
-                    )
-
-                    if latitude is not None:
-
-                        print(
-                            "Latitude:",
-                            latitude
-                        )
-
-                        print(
-                            "Longitude:",
-                            longitude
-                        )
-
-                        print(
-                            "Google Maps:",
-                            maps_link
-                        )
-
-                    else:
-
-                        print(
-                            "Location could not be found"
-                        )
-
-                    print(
-                        "Picture saved as: alert.jpg"
-                    )
-
-                    print(
-                        "Alert information saved as: alert.txt"
-                    )
-
-                    print("================================")
-
-                    alert_sent = True
+                print(
+                    "Google Maps:",
+                    maps_link
+                )
 
             else:
 
-                alert_sent = False
-
-            # ========================================
-            # LOCAL CAMERA DISPLAY
-            # ========================================
-
-            # Desktop preview is only used locally.
-            # Render does not support desktop windows.
-
-            if not is_render:
-
-                cv2.imshow(
-                    "Dashboard Cam",
-                    frame
+                print(
+                    "Location could not be found"
                 )
 
-                if cv2.waitKey(1) & 0xFF == ord("q"):
 
-                    break
+            print(
+                "Picture saved as: alert.jpg"
+            )
 
-    except Exception as error:
+            print(
+                "Alert information saved as: alert.txt"
+            )
 
-        print(
-            "Camera detection error:",
-            error
-        )
+            print("================================")
+            print()
 
-    finally:
 
-        camera.release()
+            # Remember that an alert was created
+            alert_sent = True
 
-        if not is_render:
-            cv2.destroyAllWindows()
 
-        detector.close()
+    else:
 
-        print("Camera detection stopped.")
+        # The open palm is no longer visible.
+        #
+        # This allows another open palm
+        # to create a new alert later.
+        alert_sent = False
+
+
+    # ========================================
+    # SHOW CAMERA
+    # ========================================
+
+    cv2.imshow(
+        "Dashboard Cam",
+        frame
+    )
+
+
+    # ========================================
+    # STOP CAMERA
+    # ========================================
+
+    # Press Q to stop
+    if cv2.waitKey(1) & 0xFF == ord("q"):
+
+        break
 
 
 # ========================================
-# START APPLICATION
+# CLEAN UP
 # ========================================
 
-if __name__ == "__main__":
+# Release camera
+camera.release()
 
-    print()
-    print("================================")
-    print("       DASHBOARD CAM WEBSITE")
-    print("================================")
 
-    # Start camera detection separately.
-    # If no camera is available, Flask still runs.
+# Close OpenCV windows
+cv2.destroyAllWindows()
 
-    camera_thread = threading.Thread(
-        target=camera_detection,
-        daemon=True
-    )
 
-    camera_thread.start()
+# Close MediaPipe detector
+detector.close()
 
-    # Get Render port
 
-    port = int(
-        os.environ.get("PORT", 10000)
-    )
-
-    print(
-        "Starting Flask on port:",
-        port
-    )
-
-    # Start Flask
-
-    app.run(
-        host="0.0.0.0",
-        port=port,
-        debug=False,
-        use_reloader=False
-    )
+print()
+print("Dashboard Cam stopped.")
